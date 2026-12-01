@@ -12,9 +12,8 @@ import { aiSummaryEnabled, attachSummaries, isMostlyEnglish, stripHtml, type Sum
 import type { FeedCategory, FeedItem } from "@/lib/types";
 
 export const revalidate = 600;
-// 留時間給背景摘要（after）完成並寫入快取。
-// 重點整理的輸出較長，留更多時間給背景摘要（after）完成並寫入快取。
-export const maxDuration = 120;
+// 摘要文章多（約 60 篇）且重點整理輸出較長，給背景摘要（after）足夠時間一輪做完。
+export const maxDuration = 300;
 
 /** 等待 AI 摘要的最長時間；來不及的會在背景完成，下次載入就看得到。 */
 const summaryBudgetMs = 3500;

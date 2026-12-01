@@ -135,10 +135,16 @@ function keepAiEnrichment(fresh: FeedItem[], previous: FeedItem[]) {
     return {
       ...item,
       titleZh: old.titleZh, summary: old.summary, aiSummary: true, summaryBasis: old.summaryBasis,
-      keyPoints: old.keyPoints, techConcepts: old.techConcepts, whyItMatters: old.whyItMatters
+      keyPoints: old.keyPoints, techConcepts: old.techConcepts, whyItMatters: old.whyItMatters, summaryPending: undefined
     };
   });
 }
+
+/** 背景還有 AI 工作（摘要、同事件分組、社群篩選）時，稍後自動再抓一次。 */
+function hasPendingAiWork(data: { aiSummary?: { pending?: unknown }; aiCluster?: { pending?: unknown }; aiSocial?: { pending?: unknown } }) {
+  return Number(data.aiSummary?.pending) > 0 || data.aiCluster?.pending === true || data.aiSocial?.pending === true;
+}
+const followUpDelays = [15000, 25000, 40000, 60000, 90000];
 
 function writeFeedCache(cache: FeedCache) {
   try {
@@ -261,6 +267,39 @@ export default function InfoHub() {
     }
   }
 
+  const followUpTimer = useRef<number | undefined>(undefined);
+  const followUpRound = useRef(0);
+
+  // 背景摘要完成後自動補上，不必手動下拉；最多補抓 5 次，之後交給下次開啟。
+  function scheduleFollowUp(data: Parameters<typeof hasPendingAiWork>[0], reset: boolean) {
+    window.clearTimeout(followUpTimer.current);
+    if (reset) followUpRound.current = 0;
+    if (!hasPendingAiWork(data) || followUpRound.current >= followUpDelays.length) return;
+    const delay = followUpDelays[followUpRound.current];
+    followUpRound.current += 1;
+    followUpTimer.current = window.setTimeout(() => {
+      fetch("/api/feed", { cache: "no-store" })
+        .then((response) => response.json())
+        .then((next) => {
+          if (!Array.isArray(next.items) || !next.items.length || next.mode !== "live") return;
+          const items = keepAiEnrichment(next.items as FeedItem[], readFeedCache()?.items ?? []);
+          setBaseFeed(items);
+          setAiStatus(readAiStatus(next.aiSummary));
+          setClusterStatus(readClusterStatus(next.aiCluster));
+          setSocialStatus(readSocialStatus(next.aiSocial));
+          setDuplicateCount(Number(next.duplicateCount) || 0);
+          writeFeedCache({ items, updatedAt: next.updatedAt || new Date().toISOString(), sourceCount: Number(next.sourceCount) || 0, duplicateCount: Number(next.duplicateCount) || 0 });
+          scheduleFollowUp(next, false);
+        })
+        .catch(() => undefined);
+    }, delay);
+  }
+
+  // 初次載入的 effect 只執行一次，透過 ref 呼叫最新版本的函式。
+  const scheduleFollowUpRef = useRef(scheduleFollowUp);
+  useEffect(() => { scheduleFollowUpRef.current = scheduleFollowUp; });
+  useEffect(() => () => window.clearTimeout(followUpTimer.current), []);
+
   async function refresh() {
     setLoading(true);
     try {
@@ -281,6 +320,7 @@ export default function InfoHub() {
       setClusterStatus(readClusterStatus(data.aiCluster));
       setSocialStatus(readSocialStatus(data.aiSocial));
       if (data.mode === "live") writeFeedCache({ items, updatedAt: data.updatedAt || new Date().toISOString(), sourceCount: Number(data.sourceCount) || 0, duplicateCount: Number(data.duplicateCount) || 0 });
+      scheduleFollowUp(data, true);
       notifyNewItems(deduplicateFeedItems([...items, ...customItems]));
     } catch {
       // 離線或連線失敗時保留上次成功的情報，沒有快取才改用展示資料。
@@ -362,6 +402,7 @@ export default function InfoHub() {
         setSocialStatus(readSocialStatus(data.aiSocial));
         setUpdatedAt(data.updatedAt || new Date().toISOString());
         if (data.mode === "live") writeFeedCache({ items, updatedAt: data.updatedAt || new Date().toISOString(), sourceCount: Number(data.sourceCount) || 0, duplicateCount: Number(data.duplicateCount) || 0 });
+        scheduleFollowUpRef.current(data, true);
         knownFeedIds.current = new Set([...items, ...customItems].map((item) => item.id));
       }).catch(() => undefined);
     }, 0);
@@ -710,7 +751,7 @@ export default function InfoHub() {
                       {!!item.techConcepts?.length && <section><h4>技術核心概念</h4><dl>{item.techConcepts.map((concept) => <div key={concept.term}><dt>{concept.term}</dt><dd>{concept.explanation}</dd></div>)}</dl></section>}
                       {item.whyItMatters && <section><h4>為什麼值得注意</h4><p>{item.whyItMatters}</p></section>}
                     </details>}
-                  </div> : <p>{item.summary}</p>}
+                  </div> : item.summaryPending ? <div className="ai-summary pending" aria-live="polite"><span className="ai-badge"><Sparkle weight="fill" />AI 摘要產生中…</span><p>稍候會自動出現，不用重新整理。</p></div> : <p>{item.summary}</p>}
                   <div className="feed-footer"><div className="tags">{item.tags.map((tag) => <span key={tag}>#{tag}</span>)}</div><div className="card-actions"><span className="relevance">{item.relevance}% 相關</span><span className="feedback-actions" aria-label="偏好回饋"><button onClick={() => rateItem(item, 1)} className={rating === 1 ? "liked" : ""} aria-label="這篇有命中我的喜好" title="有命中"><ThumbsUp weight={rating === 1 ? "fill" : "regular"} /></button><button onClick={() => rateItem(item, -1)} className={rating === -1 ? "disliked" : ""} aria-label="這篇沒有命中我的喜好" title="沒命中"><ThumbsDown weight={rating === -1 ? "fill" : "regular"} /></button></span><button onClick={() => toggleBookmark(item.id)} className={saved ? "saved" : ""} aria-label="收藏">{saved ? <BookmarkSimple weight="fill" /> : <BookmarkSimple />}</button><a href={articleUrl} target="_blank" rel="noreferrer" aria-label="開啟原文"><ArrowSquareOut /></a></div></div>
                   {item.reason && <div className={`reason ${item.aiRanked ? "ai" : ""}`}><Sparkle weight="fill" /><span>{item.aiRanked && <b>AI 推薦 {item.relevance}</b>}{item.reason}</span></div>}
                 </div></article>;

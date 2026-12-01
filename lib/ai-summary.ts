@@ -241,9 +241,12 @@ export async function attachSummaries(items: FeedItem[], inputs: Map<string, Sum
   }));
   await Promise.race([settle, new Promise((resolve) => setTimeout(resolve, budgetMs))]);
 
-  const pending = [...jobs].filter(([id]) => !done.has(id) && !failed.has(id)).map(([, job]) => job);
+  const pendingIds = new Set([...jobs.keys()].filter((id) => !done.has(id) && !failed.has(id)));
+  const pending = [...jobs].filter(([id]) => pendingIds.has(id)).map(([, job]) => job);
   const enriched = items.map((item) => {
     const summary = done.get(item.id);
+    // 還在背景產生的文章先標記，畫面顯示「AI 摘要產生中」，並由前端稍後自動補抓。
+    if (!summary && pendingIds.has(item.id)) return { ...item, summaryPending: true };
     return summary ? {
       ...item,
       titleZh: summary.titleZh,
