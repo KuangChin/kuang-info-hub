@@ -19,6 +19,8 @@ export type FeedItem = {
   keyPoints?: string[];
   techConcepts?: Array<{ term: string; explanation: string }>;
   whyItMatters?: string;
+  /** AI 摘要還在背景產生中 */
+  summaryPending?: boolean;
   url: string;
   publishedAt: string;
   image?: string;

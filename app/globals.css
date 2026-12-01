@@ -172,3 +172,5 @@ main { min-height:100vh; margin-left:234px; }
   .ai-details dt{font-size:14.5px}.ai-details dl>div{padding:10px 12px}
 }
 .feed-accent[data-category=aitools]{background:#f5c451}.category-pill.aitools{color:#f7d27a;background:rgba(245,196,81,.11)}
+.ai-summary.pending{border-style:dashed;background:rgba(155,135,245,.025)}.ai-summary.pending p{color:#6f7d89}
+.ai-summary.pending .ai-badge svg{animation:pulse-badge 1.4s ease-in-out infinite}@keyframes pulse-badge{50%{opacity:.35}}
